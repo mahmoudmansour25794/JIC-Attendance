@@ -216,6 +216,19 @@
             actions.append(edit,remove);
           });
         }
+        function renderEmployeeOptions(preferred = el('empSelect').value) {
+          // Keep all employees loaded for history and export. Only new-entry
+          // choices are filtered; an old record retains its read-only owner.
+          const editingRecord=records.find(r=>r.Id===editingId);
+          const options=employees.filter(e=>e.is_active!==false || e.id===editingRecord?.EmployeeId);
+          const select=el('empSelect');select.replaceChildren();
+          options.forEach(e=>{
+            const option=document.createElement('option');option.value=String(e.id);
+            option.textContent=`${e.name} (${e.id})${e.is_active===false ? ' — غير نشط، سجل سابق' : ''}`;
+            option.disabled=e.is_active===false;select.append(option);
+          });
+          select.value=options.some(e=>String(e.id)===preferred) ? preferred : String(options[0]?.id ?? '');
+        }
         function setBusy(value) {
           busy=value;
           ['addButton','cancelEditButton','reloadButton','checkIn','checkOut','comments','fromDate','toDate','filterButton','todayButton'].forEach(id=>el(id).disabled=value);
@@ -229,7 +242,7 @@
           const rec=records.find(r=>r.Id===id); if(!rec) return;
           if(!editingId) originalForm=Object.fromEntries(['empSelect','attDate','checkIn','checkOut','comments'].map(id=>[id,el(id).value]));
           editingId=id; pendingRecord=null;
-          el('empSelect').value=String(rec.EmployeeId); el('attDate').value=rec.Date;
+          renderEmployeeOptions(String(rec.EmployeeId));el('attDate').value=rec.Date;
           el('checkIn').value=rec.CheckIn; el('checkOut').value=rec.CheckOut; el('comments').value=rec.Comments;
           syncTimeFields();
           el('empSelect').disabled=true; el('attDate').disabled=true;
@@ -245,6 +258,7 @@
           editingId=null;
           if(originalForm) Object.entries(originalForm).forEach(([id,value])=>el(id).value=value);
           originalForm=null;
+          renderEmployeeOptions();
           el('empSelect').disabled=busy; el('attDate').disabled=busy;
           el('addButton').textContent='إضافة تسجيل';
           el('cancelEditButton').hidden=true; el('editNotice').hidden=true;
@@ -279,7 +293,7 @@
             Name:employee?.name ?? String(r.employee_id), CheckIn:r.check_in?.slice(0,5) ?? '', CheckOut:r.check_out?.slice(0,5) ?? '', Hours:r.hours, Comments:r.comments};
         }
         async function loadData(version, range = activeRange, mode = browseMode, day = selectedDay) {
-          const {data:people,error:peopleError} = await db.from('employees').select('id,name,lob,display_order').order('display_order');
+          const {data:people,error:peopleError} = await db.from('employees').select('id,name,lob,display_order,is_active').order('display_order');
           if(peopleError) throw peopleError;
           const rows=[];
           for(let start=0;;start+=1000) {
@@ -300,10 +314,8 @@
           }
           if(version !== accessVersion) return;
           employees=people;
-          const select=el('empSelect'); const previous=select.value; select.replaceChildren();
-          employees.forEach(e=> { const option=document.createElement('option'); option.value=String(e.id); option.textContent=`${e.name} (${e.id})`; select.append(option); });
-          if(employees.some(e=>String(e.id)===previous)) select.value=previous;
           records=rows.map(mapRecord); activeRange={...range}; browseMode=mode;
+          renderEmployeeOptions();
           selectedDay=day; previousDay=previousDate; nextDay=nextDate;
           if(mode==='home') {el('fromDate').value=range.from;el('toDate').value=range.to;}
           rangeLoaded=true; renderRecords();
@@ -419,6 +431,9 @@
             if(busy || !currentUser || el('appPanel').hidden) return;
             const employee = employees.find(e => String(e.id) === el('empSelect').value);
             if(!employee) {status('اختر الموظف أولاً.');return;}
+            if(!editingId && employee.is_active===false) {
+              status('هذا الموظف غير نشط ولا يمكن إضافة تسجيل جديد له. يمكنك تعديل سجلاته السابقة أو حذفها.',true);return;
+            }
             const empName = employee.name;
             const dateVal = document.getElementById('attDate').value;
             const inVal = document.getElementById('checkIn').value;

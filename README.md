@@ -27,6 +27,12 @@ The login function performs authentication itself, so `verify_jwt = false` is in
 - All pages of the API response are retrieved, including periods exceeding 1,000 records.
 - Inserting a record outside the viewed period saves it but does not add it to that period's table/export.
 
+## Employee activity and history
+
+`employees.is_active` controls new-entry dropdown visibility only. All employee rows are still loaded so old attendance retains names, department labels and Excel summary rows. The roster update in `database/employee_activity.sql` deactivates employee numbers 795, 1056 and 1053, adds active employee 1044 (Mohamed Abass, Development-Digital Government), and updates the departments for 1037 and 924.
+
+Editing an inactive employee's old record temporarily shows that employee as a disabled selection. Cancelling or saving returns the dropdown to active employees only. Edits and deletion still operate on the original attendance record; the employee and other history are never deleted by deactivation. New-entry saves also reject inactive employees in the page's save handler. Existing database authorization policies remain unchanged.
+
 ## Annual and casual leave
 
 Selecting Annual Leave or Casual Leave disables attendance-time inputs. New records and edits save both times as null and hours as 00:00, even if disabled inputs retain draft values. Their exported times are blank and the Excel duration formula yields zero. Switching to another note type re-enables time inputs. Existing records are normalized when edited; this change does not bulk-modify historical data.

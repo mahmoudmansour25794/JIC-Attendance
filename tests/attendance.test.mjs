@@ -17,16 +17,16 @@ class Element {
 }
 class FixedDate extends Date {constructor(...a){super(...(a.length?a:['2026-10-28T12:00:00Z']))} static now(){return new Date('2026-10-28T12:00:00Z').getTime()}}
 function record(date,id,comments=''){return {id,employee_id:795,attendance_date:date,created_at:date+'T09:00:00Z',check_in:'09:00:00',check_out:'17:00:00',hours:'08:00',comments,created_by:'u1'}}
-async function app(initialRows,loggedIn=true){
+async function app(initialRows,loggedIn=true,initialEmployees=[{id:795,name:'Ahmed',lob:'Justice',is_active:true}]){
  const nodes={};const el=id=>nodes[id]??=new Element();
  let rows=structuredClone(initialRows),exports=[],queries=[],fail=false,confirmed=true,loginBody,loseInsertResponse=false;
  const session={user:{id:'u1',email:'private@example.invalid'}};
  const db={auth:{onAuthStateChange(){},async getSession(){return {data:{session:loggedIn?session:null},error:null}},async setSession(tokens){assert.equal(tokens.access_token,'access');return {data:{session},error:null}},async signOut(){return {error:null}}},from(table){
-  let from,to,id,less,greater,ascending=true,operation='select',payload;
-  const q={select(){return q},gte(k,v){from=v;return q},lte(k,v){to=v;return q},lt(k,v){less=v;return q},gt(k,v){greater=v;return q},order(k,options){if(options)ascending=options.ascending;return q},async limit(n){if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>(!less||r.attendance_date<less)&&(!greater||r.attendance_date>greater)).sort((a,b)=>(ascending?1:-1)*a.attendance_date.localeCompare(b.attendance_date)).slice(0,n),error:null}},eq(k,v){id=v;return q},insert(p){operation='insert';payload=p;return q},update(p){operation='update';payload=p;return q},delete(){operation='delete';return q},
+  let from,to,id,less,greater,activeOnly,ascending=true,operation='select',payload;
+  const q={select(){return q},gte(k,v){from=v;return q},lte(k,v){to=v;return q},lt(k,v){less=v;return q},gt(k,v){greater=v;return q},order(k,options){if(options)ascending=options.ascending;return q},async limit(n){if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>(!less||r.attendance_date<less)&&(!greater||r.attendance_date>greater)).sort((a,b)=>(ascending?1:-1)*a.attendance_date.localeCompare(b.attendance_date)).slice(0,n),error:null}},eq(k,v){if(k==='is_active')activeOnly=v;else id=v;return q},insert(p){operation='insert';payload=p;return q},update(p){operation='update';payload=p;return q},delete(){operation='delete';return q},
    async maybeSingle(){if(table==='app_users')return {data:{user_id:'u1',username:'hashem'},error:null};return {data:structuredClone(rows.find(r=>r.id===id) || null),error:null}},
    async range(start,end){queries.push({from,to,start,end});if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>r.attendance_date>=from&&r.attendance_date<=to).sort((a,b)=>a.attendance_date.localeCompare(b.attendance_date)||a.id.localeCompare(b.id)).slice(start,end+1),error:null}},
-   then(resolve,reject){return Promise.resolve({data:[{id:795,name:'Ahmed',lob:'Justice'}],error:null}).then(resolve,reject)},
+   then(resolve,reject){return Promise.resolve({data:structuredClone(initialEmployees.filter(e=>activeOnly===undefined || e.is_active===activeOnly)),error:null}).then(resolve,reject)},
    async single(){if(fail)return {error:{message:'offline'}};let r=rows.find(r=>r.id===id);if(operation==='insert'){if(rows.some(r=>r.id===payload.id || (r.employee_id===payload.employee_id && r.attendance_date===payload.attendance_date)))return {error:{code:'23505',message:'duplicate key'}};r={...payload,created_at:'2026-10-28T12:00:00Z'};rows.push(r);if(loseInsertResponse){loseInsertResponse=false;return {error:{message:'response lost'}}}}if(operation==='update'&&r)Object.assign(r,payload);if(operation==='delete')rows=rows.filter(r=>r.id!==id);return r?{data:structuredClone(r),error:null}:{error:{message:'not found'}}},
   };return q;
  }};
@@ -194,4 +194,61 @@ test('an annual leave record can be changed back to normal timed attendance',asy
  const a=await app([{...record('2026-10-28','leave','Annual Leave'),check_in:null,check_out:null,hours:'00:00'}]);
  a.run("startEdit('leave')");a.el('comments').value='';a.el('comments').events.change();enterAttendance(a);a.el('checkIn').value='11:00';await a.run('addRecord()');
  assert.equal(a.rows()[0].check_in,'11:00');assert.equal(a.rows()[0].check_out,'17:00');assert.equal(a.rows()[0].hours,'06:00');
+});
+
+const activityRoster=()=>[
+ {id:795,name:'Ahmed Mokhtar Eid',lob:'Development-Digital Justice',is_active:false},
+ {id:1056,name:'Amira Ahmed Hashem Atia',lob:'Development-Digital Government',is_active:false},
+ {id:1053,name:'Beshoy Atef Sabaa Farag',lob:'Development-Digital Government',is_active:false},
+ {id:1044,name:'Mohamed Abass',lob:'Development-Digital Government',is_active:true},
+ {id:1037,name:'Mohamed Mostafa Kamel',lob:'Development-Digital Government',is_active:true},
+ {id:924,name:'Mostafa Magdy Hamouda',lob:'Development-Digital Justice',is_active:true},
+];
+const historicalRosterRows=()=>[795,1056,1053,1044].map(id=>({...record('2026-10-28',`employee-${id}`),employee_id:id}));
+test('new attendance dropdown hides inactive employees and includes Mohamed Abass',async()=>{
+ const a=await app(historicalRosterRows(),true,activityRoster());
+ assert.deepEqual(a.el('empSelect').children.map(o=>o.value),['1044','1037','924']);
+ assert.equal(a.el('empSelect').value,'1044');assert.match(a.el('empSelect').children[0].textContent,/Mohamed Abass/);
+ assert.equal(a.run('employees.length'),6);
+ const names=a.el('tbody').children.map(row=>row.children[2].textContent);
+ for(const name of ['Ahmed Mokhtar Eid','Amira Ahmed Hashem Atia','Beshoy Atef Sabaa Farag','Mohamed Abass'])assert(names.includes(name));
+});
+test('historical inactive employees and their hours remain in both Excel sheets',async()=>{
+ const a=await app(historicalRosterRows(),true,activityRoster());a.run('exportToExcel()');
+ const wb=a.exports[0].wb,details=wb['Support Team Attendance'];assert.equal(details.length,5);
+ for(const e of activityRoster().filter(e=>e.is_active===false)){
+  const detail=details.find(r=>r[7]===e.id);assert(detail);assert.equal(detail[2],e.name);assert.equal(detail[5].v,8/24);
+  const summary=wb.Summary.find(r=>r[0]===e.id);assert(summary);assert.equal(summary[1],e.name);assert.equal(summary[10].v,8/24);
+ }
+ assert.equal(wb.Summary.find(r=>r[0]===1037)[2],'Development-Digital Government');
+ assert.equal(wb.Summary.find(r=>r[0]===924)[2],'Development-Digital Justice');
+});
+test('inactive historical records remain editable and cancel removes the temporary option',async()=>{
+ const a=await app(historicalRosterRows(),true,activityRoster());
+ for(const employeeId of [795,1056,1053]) {
+  a.run(`startEdit('employee-${employeeId}')`);assert.equal(a.el('empSelect').value,String(employeeId));assert.equal(a.el('empSelect').disabled,true);
+  const option=a.el('empSelect').children.find(o=>o.value===String(employeeId));assert(option);assert.match(option.textContent,/سجل سابق/);
+  a.run('cancelEdit()');assert.deepEqual(a.el('empSelect').children.map(o=>o.value),['1044','1037','924']);assert.equal(a.el('empSelect').value,'1044');
+ }
+ a.run("startEdit('employee-795')");a.el('checkIn').value='11:00';await a.run('addRecord()');
+ assert.equal(a.rows().length,4);assert.equal(a.rows().find(r=>r.id==='employee-795').hours,'06:00');
+ assert.deepEqual(a.el('empSelect').children.map(o=>o.value),['1044','1037','924']);
+});
+test('inactive historical records remain deletable without deleting the employee',async()=>{
+ const a=await app(historicalRosterRows(),true,activityRoster());await a.run("deleteRecord('employee-1053')");
+ assert.equal(a.rows().length,3);assert(!a.rows().some(r=>r.employee_id===1053));assert.equal(a.run('employees.some(e=>e.id===1053)'),true);
+ assert.equal(a.run("employees.find(e=>e.id===1053).name"),'Beshoy Atef Sabaa Farag');
+});
+test('inactive employee cannot be inserted by changing the dropdown value; active newcomer can',async()=>{
+ const a=await app([],true,activityRoster());a.el('empSelect').value='795';a.el('attDate').value='2026-10-28';
+ await a.run('addRecord()');assert.equal(a.rows().length,0);assert.match(a.el('status').textContent,/غير نشط/);
+ a.el('empSelect').value='1044';a.el('checkIn').value='09:00';a.el('checkOut').value='17:00';await a.run('addRecord()');
+ assert.equal(a.rows().length,1);assert.equal(a.rows()[0].employee_id,1044);assert.equal(a.el('tbody').children[0].children[2].textContent,'Mohamed Abass');
+});
+test('when no employees are active, old records still export and can be edited',async()=>{
+ const roster=activityRoster().filter(e=>e.is_active===false);
+ const a=await app(historicalRosterRows().filter(r=>r.employee_id!==1044),true,roster);
+ assert.equal(a.el('empSelect').children.length,0);assert.equal(a.el('empSelect').value,'');assert.equal(a.el('tbody').children.length,3);
+ a.run("startEdit('employee-1056')");assert.equal(a.el('empSelect').value,'1056');a.run('cancelEdit()');assert.equal(a.el('empSelect').children.length,0);
+ a.run('exportToExcel()');assert.equal(a.exports[0].wb['Support Team Attendance'].length,4);
 });
