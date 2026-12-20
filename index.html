@@ -72,7 +72,7 @@
                     <option value="Casual Leave">Casual Leave (إجازة عارضة)</option>
                     <option value="Sick Leave">Sick Leave (إجازة مرضية)</option>
                     <option value="إذن ساعتين">إذن ساعتين</option>
-                    <option value="Attende at Another Project">Attende at Another Project</option>
+                    <option value="Attende at Another Project">Attendance at Another Project</option>
                     <option value="Working Days in Weekends (Remotely)">عمل في العطلات (عن بُعد)</option>
                     <option value="Working Days in Weekends (On Site)">عمل في العطلات (في الموقع)</option>
                 </select>
@@ -153,6 +153,7 @@
           el('status').setAttribute('role',isError ? 'alert' : 'status');
         }
         const DUPLICATE_ATTENDANCE_MESSAGE='الشخص مسجل من قبل في هذا اليوم. يمكنك تعديل السجل الموجود أو حذفه.';
+        const ANOTHER_PROJECT_COMMENT='Attende at Another Project';
         function isTimeFreeLeave(value) {
           return value==='Annual Leave' || value==='Casual Leave';
         }
@@ -162,7 +163,13 @@
           el('checkOut').disabled=busy || leave;
           el('leaveTimeHint').hidden=!leave;
         }
-        el('comments').addEventListener('change',syncTimeFields);
+        el('comments').addEventListener('change',()=>{
+          if(!editingId && el('comments').value===ANOTHER_PROJECT_COMMENT) {
+            el('checkIn').value='09:00';
+            el('checkOut').value='17:00';
+          }
+          syncTimeFields();
+        });
         function sortedRecords() {
           return records.slice().sort((a,b)=>a.Date.localeCompare(b.Date) || (a.CreatedAt||'').localeCompare(b.CreatedAt||'') || a.Id.localeCompare(b.Id));
         }
@@ -569,6 +576,7 @@
             emps.forEach((e,i) => {
                 const empRecs = exportRecords.filter(r => r.EmployeeId === e.id);
                 const signedIn = empRecs.filter(r => !r.Comments.includes('Leave')).length;
+                const anotherProjectDays = empRecs.filter(r => r.Comments === ANOTHER_PROJECT_COMMENT).length;
                 const vac = empRecs.filter(r => r.Comments.includes('Annual') || r.Comments.includes('Casual')).length;
                 const sick = empRecs.filter(r => r.Comments.includes('Sick')).length;
 
@@ -578,7 +586,7 @@
                     f:`SUMIF('Support Team Attendance'!$H$2:$H$${lastRow},A${row},'Support Team Attendance'!$F$2:$F$${lastRow})`,
                     v:empRecs.reduce((total,r)=>total+duration(r),0),z:'[h]:mm'};
                 summaryRows.push([
-                    e.id, e.name, e.lob, 21, signedIn, null, vac > 0 ? vac : null, sick > 0 ? sick : null, null, null, hoursCell, null, null, null
+                    e.id, e.name, e.lob, 21, signedIn, anotherProjectDays || null, vac > 0 ? vac : null, sick > 0 ? sick : null, null, null, hoursCell, null, null, null
                 ]);
             });
 

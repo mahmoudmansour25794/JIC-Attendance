@@ -37,6 +37,25 @@ async function app(initialRows,loggedIn=true,initialEmployees=[{id:795,name:'Ahm
  return {el,run,filter,exports,queries,rows:()=>rows,fail:v=>fail=v,confirm:v=>confirmed=v,login:()=>loginBody,loseInsertResponse:()=>loseInsertResponse=true,tick};
 }
 const sample=()=>[record('2026-10-09','r9'),record('2026-10-05','r5'),record('2026-10-07','r7','Sick Leave'),record('2026-10-28','today'),record('2026-10-04','before'),record('2026-10-10','after')];
+test('another-project attendance starts at 09:00–17:00, saves edited times and exports to both sheets',async()=>{
+ const note='Attende at Another Project';
+ const a=await app([record('2026-10-27','previous',note),record('2026-10-26','outside',note)]);
+ a.el('checkIn').value='08:00';a.el('checkOut').value='15:00';
+ a.el('comments').value=note;a.el('comments').events.change();
+ assert.equal(a.el('checkIn').value,'09:00');assert.equal(a.el('checkOut').value,'17:00');
+ assert.equal(a.el('checkIn').disabled,false);assert.equal(a.el('checkOut').disabled,false);
+ a.el('checkIn').value='10:00';a.el('checkOut').value='16:30';await a.run('addRecord()');
+ const saved=a.rows().find(r=>r.attendance_date==='2026-10-28');
+ assert.equal(saved.check_in,'10:00');assert.equal(saved.check_out,'16:30');assert.equal(saved.hours,'06:30');
+ a.run("startEdit('"+saved.id+"')");a.el('comments').events.change();
+ assert.equal(a.el('checkIn').value,'10:00');assert.equal(a.el('checkOut').value,'16:30');a.run('cancelEdit()');
+ await a.filter('2026-10-27','2026-10-28');a.run('exportToExcel()');
+ const {wb}=a.exports[0];
+ assert.deepEqual(Object.keys(wb),['Support Team Attendance','Summary']);
+ assert.equal(wb['Support Team Attendance'][2][6],note);
+ assert.equal(wb['Support Team Attendance'][2][5].v,6.5/24);
+ assert.equal(wb.Summary[1][5],2);assert.equal(wb.Summary[1][10].v,14.5/24);
+});
 test('opens on Cairo today, loads only today and shows current username',async()=>{
  const a=await app(sample());assert.equal(a.el('fromDate').value,'2026-10-28');assert.equal(a.el('toDate').value,'2026-10-28');assert.equal(a.el('appPanel').hidden,false);assert.equal(a.el('accountUsername').textContent,'hashem');assert.equal(a.el('tbody').children.length,1);assert.equal(a.queries[0].from,'2026-10-28');assert.equal(a.run("todayDate(new Date('2026-10-27T22:30:00Z'))"),'2026-10-28');
 });
