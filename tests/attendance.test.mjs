@@ -39,7 +39,7 @@ async function app(initialRows,loggedIn=true,initialEmployees=[{id:795,name:'Ahm
  return {el,run,filter,exports,queries,rows:()=>rows,fail:v=>fail=v,confirm:v=>confirmed=v,login:()=>loginBody,loseInsertResponse:()=>loseInsertResponse=true,setNow:v=>now=v,tick};
 }
 const sample=()=>[record('2026-10-09','r9'),record('2026-10-05','r5'),record('2026-10-07','r7','Sick Leave'),record('2026-10-28','today'),record('2026-10-04','before'),record('2026-10-10','after')];
-test('instant check-in uses the current selection and exact Cairo click time with a 17:00 default',async()=>{
+test('instant check-in uses the selected employee and Cairo click time to the minute with a 17:00 default',async()=>{
  const people=[{id:795,name:'Ahmed',is_active:true},{id:829,name:'Abdulla',is_active:true}];
  const a=await app([],true,people,'2026-12-29T07:15:37Z');
  a.el('empSelect').value='829';a.el('attDate').value='2026-01-01';
@@ -48,9 +48,9 @@ test('instant check-in uses the current selection and exact Cairo click time wit
  assert.equal(a.el('instantCheckInButton').disabled,true);assert.equal(a.el('instantCheckOutButton').disabled,true);
  a.setNow('2026-12-29T07:20:00Z');await saving;
  const saved=a.rows()[0];assert.equal(saved.employee_id,829);assert.equal(saved.attendance_date,'2026-12-29');
- assert.equal(saved.check_in,'09:15:37');assert.equal(saved.check_out,'17:00');assert.equal(saved.hours,'07:44');assert.equal(saved.comments,'');
+ assert.equal(saved.check_in,'09:15');assert.equal(saved.check_out,'17:00');assert.equal(saved.hours,'07:45');assert.equal(saved.comments,'');
  assert.equal(a.el('empSelect').value,'829');assert.equal(a.el('attDate').value,'2026-01-01');assert.equal(a.el('checkIn').value,'11:00');
- assert.equal(a.el('instantCheckInButton').disabled,false);assert.equal(a.el('tbody').children[0].children[3].textContent,'09:15:37');
+ assert.equal(a.el('instantCheckInButton').disabled,false);assert.equal(a.el('tbody').children[0].children[3].textContent,'09:15');
  await a.run('instantCheckIn()');assert.equal(a.rows().length,1);assert.match(a.el('status').textContent,/الشخص مسجل من قبل/);
 });
 test('instant check-in defaults to the already selected employee and rejects database duplicates outside the displayed range',async()=>{
@@ -65,26 +65,26 @@ test('instant checkout finds only the selected employee today in the database ev
  a.rows().find(r=>r.id==='today').check_in='11:15:00';
  const previous=structuredClone(a.rows().find(r=>r.id==='yesterday')),other=structuredClone(a.rows().find(r=>r.id==='other'));
  await a.run('instantCheckOut()');const saved=a.rows().find(r=>r.id==='today');
- assert.equal(saved.check_out,'15:00:00');assert.equal(saved.check_in,'11:15:00');assert.equal(saved.hours,'03:45');assert.equal(saved.comments,'إذن ساعتين');
+ assert.equal(saved.check_out,'15:00');assert.equal(saved.check_in,'11:15:00');assert.equal(saved.hours,'03:45');assert.equal(saved.comments,'إذن ساعتين');
  assert.equal(saved.created_by,'u1');assert.deepEqual(a.rows().find(r=>r.id==='yesterday'),previous);assert.deepEqual(a.rows().find(r=>r.id==='other'),other);
  assert.equal(a.run('selectedDay'),'2026-10-27');assert.match(a.el('status').textContent,/خارج الفترة المعروضة/);
 });
-test('instant checkout captures seconds at the click, updates both exports, and preserves seconds during manual edits',async()=>{
- const r={...record('2026-12-29','today'),check_in:'09:15:37'};
+test('instant checkout drops seconds at the click and keeps both exports and manual edits in hours and minutes',async()=>{
+ const r={...record('2026-12-29','today'),check_in:'09:15:00'};
  const a=await app([r],true,undefined,'2026-12-29T10:43:19Z');
  const saving=a.run('instantCheckOut()');a.setNow('2026-12-29T10:50:00Z');await a.run('instantCheckOut()');await saving;
- assert.equal(a.rows()[0].check_out,'12:43:19');assert.equal(a.rows()[0].hours,'03:27');
- assert.match(a.el('status').textContent,/12:43:19/);assert.equal(a.el('tbody').children[0].children[4].textContent,'12:43:19');
+ assert.equal(a.rows()[0].check_out,'12:43');assert.equal(a.rows()[0].hours,'03:28');
+ assert.match(a.el('status').textContent,/12:43/);assert.doesNotMatch(a.el('status').textContent,/12:43:19/);assert.equal(a.el('tbody').children[0].children[4].textContent,'12:43');
  a.run('exportToExcel()');const wb=a.exports[0].wb,detail=wb['Support Team Attendance'][1];
- assert.equal(detail[3].z,'hh:mm:ss');assert.equal(detail[4].z,'hh:mm:ss');assert.equal(detail[5].z,'[h]:mm:ss');assert.equal(wb.Summary[1][10].z,'[h]:mm:ss');
- assert(Math.abs(detail[3].v-(9*3600+15*60+37)/86400)<1e-12);
- assert(Math.abs(detail[5].v-(3*3600+27*60+42)/86400)<1e-12);assert.equal(wb.Summary[1][10].v,detail[5].v);
- a.run("startEdit('today')");assert.equal(a.el('checkIn').value,'09:15:37');assert.equal(a.el('checkOut').value,'12:43:19');
- await a.run('addRecord()');assert.equal(a.rows()[0].check_in,'09:15:37');assert.equal(a.rows()[0].check_out,'12:43:19');assert.equal(a.rows()[0].hours,'03:27');
+ assert.equal(detail[3].z,'hh:mm');assert.equal(detail[4].z,'hh:mm');assert.equal(detail[5].z,'[h]:mm');assert.equal(wb.Summary[1][10].z,'[h]:mm');
+ assert(Math.abs(detail[3].v-(9*60+15)/1440)<1e-12);
+ assert(Math.abs(detail[5].v-(3*60+28)/1440)<1e-12);assert.equal(wb.Summary[1][10].v,detail[5].v);
+ a.run("startEdit('today')");assert.equal(a.el('checkIn').value,'09:15');assert.equal(a.el('checkOut').value,'12:43');
+ await a.run('addRecord()');assert.equal(a.rows()[0].check_in,'09:15');assert.equal(a.rows()[0].check_out,'12:43');assert.equal(a.rows()[0].hours,'03:28');
 });
 test('instant checkout shows attendance created by another browser after the current view loaded',async()=>{
  const a=await app([]);a.rows().push(record('2026-10-28','other-browser'));
- await a.run('instantCheckOut()');assert.equal(a.rows().length,1);assert.equal(a.rows()[0].check_out,'15:00:00');
+ await a.run('instantCheckOut()');assert.equal(a.rows().length,1);assert.equal(a.rows()[0].check_out,'15:00');
  assert.equal(a.run('records.length'),1);assert.equal(a.el('tbody').children.length,1);assert.equal(a.el('emptyRecords').hidden,true);
 });
 test('instant checkout refuses missing attendance, leave records, missing check-in and future check-in',async()=>{
@@ -111,9 +111,9 @@ test('instant actions report failed requests and re-enable controls without fals
 });
 test('instant actions use the same Cairo date and time at midnight and during daylight saving time',async()=>{
  const a=await app([],true,undefined,'2026-12-28T22:00:07Z');await a.run('instantCheckIn()');
- assert.equal(a.rows()[0].attendance_date,'2026-12-29');assert.equal(a.rows()[0].check_in,'00:00:07');
+ assert.equal(a.rows()[0].attendance_date,'2026-12-29');assert.equal(a.rows()[0].check_in,'00:00');
  const b=await app([],true,undefined,'2026-07-01T21:30:00Z');await b.run('instantCheckIn()');
- assert.equal(b.rows()[0].attendance_date,'2026-07-02');assert.equal(b.rows()[0].check_in,'00:30:00');
+ assert.equal(b.rows()[0].attendance_date,'2026-07-02');assert.equal(b.rows()[0].check_in,'00:30');
 });
 test('another-project attendance starts at 09:00–17:00, saves edited times and exports to both sheets',async()=>{
  const note='Attende at Another Project';

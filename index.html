@@ -58,11 +58,11 @@
             </div>
             <div class="field">
                 <label>وقت الحضور:</label>
-                <input type="time" id="checkIn" value="09:00" step="1">
+                <input type="time" id="checkIn" value="09:00">
             </div>
             <div class="field">
                 <label>وقت الانصراف:</label>
-                <input type="time" id="checkOut" value="17:00" step="1">
+                <input type="time" id="checkOut" value="17:00">
             </div>
             <div class="field">
                 <label>ملاحظات / نوع الإجازة:</label>
@@ -132,8 +132,8 @@
           return `${part('year')}-${part('month')}-${part('day')}`;
         }
         function cairoTime(now = new Date()) {
-          const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
-          return ['hour','minute','second'].map(type=>parts.find(p=>p.type===type).value).join(':');
+          const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
+          return ['hour','minute'].map(type=>parts.find(p=>p.type===type).value).join(':');
         }
         function timeSeconds(value) {
           const [h,m,s=0]=value.split(':').map(Number);
