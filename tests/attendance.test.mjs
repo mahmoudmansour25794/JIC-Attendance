@@ -17,26 +17,104 @@ class Element {
 }
 class FixedDate extends Date {constructor(...a){super(...(a.length?a:['2026-10-28T12:00:00Z']))} static now(){return new Date('2026-10-28T12:00:00Z').getTime()}}
 function record(date,id,comments=''){return {id,employee_id:795,attendance_date:date,created_at:date+'T09:00:00Z',check_in:'09:00:00',check_out:'17:00:00',hours:'08:00',comments,created_by:'u1'}}
-async function app(initialRows,loggedIn=true,initialEmployees=[{id:795,name:'Ahmed',lob:'Justice',is_active:true}]){
+async function app(initialRows,loggedIn=true,initialEmployees=[{id:795,name:'Ahmed',lob:'Justice',is_active:true}],now='2026-10-28T12:00:00Z'){
+ class ClockDate extends FixedDate {constructor(...a){super(...(a.length?a:[now]))} static now(){return new Date(now).getTime()}}
  const nodes={};const el=id=>nodes[id]??=new Element();
  let rows=structuredClone(initialRows),exports=[],queries=[],fail=false,confirmed=true,loginBody,loseInsertResponse=false;
  const session={user:{id:'u1',email:'private@example.invalid'}};
  const db={auth:{onAuthStateChange(){},async getSession(){return {data:{session:loggedIn?session:null},error:null}},async setSession(tokens){assert.equal(tokens.access_token,'access');return {data:{session},error:null}},async signOut(){return {error:null}}},from(table){
-  let from,to,id,less,greater,activeOnly,ascending=true,operation='select',payload;
-  const q={select(){return q},gte(k,v){from=v;return q},lte(k,v){to=v;return q},lt(k,v){less=v;return q},gt(k,v){greater=v;return q},order(k,options){if(options)ascending=options.ascending;return q},async limit(n){if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>(!less||r.attendance_date<less)&&(!greater||r.attendance_date>greater)).sort((a,b)=>(ascending?1:-1)*a.attendance_date.localeCompare(b.attendance_date)).slice(0,n),error:null}},eq(k,v){if(k==='is_active')activeOnly=v;else id=v;return q},insert(p){operation='insert';payload=p;return q},update(p){operation='update';payload=p;return q},delete(){operation='delete';return q},
-   async maybeSingle(){if(table==='app_users')return {data:{user_id:'u1',username:'hashem'},error:null};return {data:structuredClone(rows.find(r=>r.id===id) || null),error:null}},
+  let from,to,id,less,greater,activeOnly,ascending=true,operation='select',payload;const equalities={};
+  const matches=r=>Object.entries(equalities).every(([key,value])=>r[key]===value);
+  const q={select(){return q},gte(k,v){from=v;return q},lte(k,v){to=v;return q},lt(k,v){less=v;return q},gt(k,v){greater=v;return q},order(k,options){if(options)ascending=options.ascending;return q},async limit(n){if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>(!less||r.attendance_date<less)&&(!greater||r.attendance_date>greater)).sort((a,b)=>(ascending?1:-1)*a.attendance_date.localeCompare(b.attendance_date)).slice(0,n),error:null}},eq(k,v){equalities[k]=v;if(k==='is_active')activeOnly=v;else if(k==='id')id=v;return q},insert(p){operation='insert';payload=p;return q},update(p){operation='update';payload=p;return q},delete(){operation='delete';return q},
+   async maybeSingle(){if(fail)return {error:{message:'offline'}};if(table==='app_users')return {data:{user_id:'u1',username:'hashem'},error:null};return {data:structuredClone(rows.find(matches) || null),error:null}},
    async range(start,end){queries.push({from,to,start,end});if(fail)return {error:{message:'offline'}};return {data:rows.filter(r=>r.attendance_date>=from&&r.attendance_date<=to).sort((a,b)=>a.attendance_date.localeCompare(b.attendance_date)||a.id.localeCompare(b.id)).slice(start,end+1),error:null}},
    then(resolve,reject){return Promise.resolve({data:structuredClone(initialEmployees.filter(e=>activeOnly===undefined || e.is_active===activeOnly)),error:null}).then(resolve,reject)},
-   async single(){if(fail)return {error:{message:'offline'}};let r=rows.find(r=>r.id===id);if(operation==='insert'){if(rows.some(r=>r.id===payload.id || (r.employee_id===payload.employee_id && r.attendance_date===payload.attendance_date)))return {error:{code:'23505',message:'duplicate key'}};r={...payload,created_at:'2026-10-28T12:00:00Z'};rows.push(r);if(loseInsertResponse){loseInsertResponse=false;return {error:{message:'response lost'}}}}if(operation==='update'&&r)Object.assign(r,payload);if(operation==='delete')rows=rows.filter(r=>r.id!==id);return r?{data:structuredClone(r),error:null}:{error:{message:'not found'}}},
+   async single(){if(fail)return {error:{message:'offline'}};let r=rows.find(matches);if(operation==='insert'){if(rows.some(r=>r.id===payload.id || (r.employee_id===payload.employee_id && r.attendance_date===payload.attendance_date)))return {error:{code:'23505',message:'duplicate key'}};r={...payload,created_at:'2026-10-28T12:00:00Z'};rows.push(r);if(loseInsertResponse){loseInsertResponse=false;return {error:{message:'response lost'}}}}if(operation==='update'&&r)Object.assign(r,payload);if(operation==='delete')rows=rows.filter(r=>r.id!==id);return r?{data:structuredClone(r),error:null}:{error:{message:'not found'}}},
   };return q;
  }};
- const c={Date:FixedDate,Intl,console,crypto:webcrypto,setTimeout,window:{supabase:{createClient:()=>db}},document:{getElementById:el,querySelector:()=>el('tbody'),createElement:()=>new Element()},alert:message=>el('alert').textContent=message,confirm:()=>confirmed,fetch:async(url,opts)=>{loginBody=JSON.parse(opts.body);assert(url.endsWith('/username-login'));return {ok:true,json:async()=>({access_token:'access',refresh_token:'refresh'})}},XLSX:{utils:{book_new:()=>({}),aoa_to_sheet:x=>x,book_append_sheet:(wb,s,n)=>wb[n]=s},writeFile:(wb,name)=>exports.push({wb,name})}};
+ const c={Date:ClockDate,Intl,console,crypto:webcrypto,setTimeout,window:{supabase:{createClient:()=>db}},document:{getElementById:el,querySelector:()=>el('tbody'),createElement:()=>new Element()},alert:message=>el('alert').textContent=message,confirm:()=>confirmed,fetch:async(url,opts)=>{loginBody=JSON.parse(opts.body);assert(url.endsWith('/username-login'));return {ok:true,json:async()=>({access_token:'access',refresh_token:'refresh'})}},XLSX:{utils:{book_new:()=>({}),aoa_to_sheet:x=>x,book_append_sheet:(wb,s,n)=>wb[n]=s},writeFile:(wb,name)=>exports.push({wb,name})}};
  vm.createContext(c);vm.runInContext(script,c);
  const run=s=>vm.runInContext(s,c); const tick=()=>new Promise(r=>setImmediate(r)); await tick();await tick();
  const filter=async(from,to)=>{el('fromDate').value=from;el('toDate').value=to;await run('applyDateFilter()')};
- return {el,run,filter,exports,queries,rows:()=>rows,fail:v=>fail=v,confirm:v=>confirmed=v,login:()=>loginBody,loseInsertResponse:()=>loseInsertResponse=true,tick};
+ return {el,run,filter,exports,queries,rows:()=>rows,fail:v=>fail=v,confirm:v=>confirmed=v,login:()=>loginBody,loseInsertResponse:()=>loseInsertResponse=true,setNow:v=>now=v,tick};
 }
 const sample=()=>[record('2026-10-09','r9'),record('2026-10-05','r5'),record('2026-10-07','r7','Sick Leave'),record('2026-10-28','today'),record('2026-10-04','before'),record('2026-10-10','after')];
+test('instant check-in uses the current selection and exact Cairo click time with a 17:00 default',async()=>{
+ const people=[{id:795,name:'Ahmed',is_active:true},{id:829,name:'Abdulla',is_active:true}];
+ const a=await app([],true,people,'2026-12-29T07:15:37Z');
+ a.el('empSelect').value='829';a.el('attDate').value='2026-01-01';
+ a.el('checkIn').value='11:00';a.el('checkOut').value='14:00';a.el('comments').value='Annual Leave';
+ const saving=a.run('instantCheckIn()');
+ assert.equal(a.el('instantCheckInButton').disabled,true);assert.equal(a.el('instantCheckOutButton').disabled,true);
+ a.setNow('2026-12-29T07:20:00Z');await saving;
+ const saved=a.rows()[0];assert.equal(saved.employee_id,829);assert.equal(saved.attendance_date,'2026-12-29');
+ assert.equal(saved.check_in,'09:15:37');assert.equal(saved.check_out,'17:00');assert.equal(saved.hours,'07:44');assert.equal(saved.comments,'');
+ assert.equal(a.el('empSelect').value,'829');assert.equal(a.el('attDate').value,'2026-01-01');assert.equal(a.el('checkIn').value,'11:00');
+ assert.equal(a.el('instantCheckInButton').disabled,false);assert.equal(a.el('tbody').children[0].children[3].textContent,'09:15:37');
+ await a.run('instantCheckIn()');assert.equal(a.rows().length,1);assert.match(a.el('status').textContent,/الشخص مسجل من قبل/);
+});
+test('instant check-in defaults to the already selected employee and rejects database duplicates outside the displayed range',async()=>{
+ const a=await app([record('2026-10-28','today')]);
+ await a.filter('2026-10-01','2026-10-09');await a.run('instantCheckIn()');
+ assert.equal(a.rows().length,1);assert.equal(a.rows()[0].check_in,'09:00:00');assert.match(a.el('status').textContent,/الشخص مسجل من قبل/);
+ const b=await app([]);await b.run('instantCheckIn()');assert.equal(b.rows()[0].employee_id,795);
+});
+test('instant checkout finds only the selected employee today in the database even while browsing history',async()=>{
+ const a=await app([record('2026-10-27','yesterday'),record('2026-10-28','today','إذن ساعتين'),{...record('2026-10-28','other'),employee_id:829}]);
+ await a.filter('2026-10-27','2026-10-27');
+ a.rows().find(r=>r.id==='today').check_in='11:15:00';
+ const previous=structuredClone(a.rows().find(r=>r.id==='yesterday')),other=structuredClone(a.rows().find(r=>r.id==='other'));
+ await a.run('instantCheckOut()');const saved=a.rows().find(r=>r.id==='today');
+ assert.equal(saved.check_out,'15:00:00');assert.equal(saved.check_in,'11:15:00');assert.equal(saved.hours,'03:45');assert.equal(saved.comments,'إذن ساعتين');
+ assert.equal(saved.created_by,'u1');assert.deepEqual(a.rows().find(r=>r.id==='yesterday'),previous);assert.deepEqual(a.rows().find(r=>r.id==='other'),other);
+ assert.equal(a.run('selectedDay'),'2026-10-27');assert.match(a.el('status').textContent,/خارج الفترة المعروضة/);
+});
+test('instant checkout captures seconds at the click, updates both exports, and preserves seconds during manual edits',async()=>{
+ const r={...record('2026-12-29','today'),check_in:'09:15:37'};
+ const a=await app([r],true,undefined,'2026-12-29T10:43:19Z');
+ const saving=a.run('instantCheckOut()');a.setNow('2026-12-29T10:50:00Z');await a.run('instantCheckOut()');await saving;
+ assert.equal(a.rows()[0].check_out,'12:43:19');assert.equal(a.rows()[0].hours,'03:27');
+ assert.match(a.el('status').textContent,/12:43:19/);assert.equal(a.el('tbody').children[0].children[4].textContent,'12:43:19');
+ a.run('exportToExcel()');const wb=a.exports[0].wb,detail=wb['Support Team Attendance'][1];
+ assert.equal(detail[3].z,'hh:mm:ss');assert.equal(detail[4].z,'hh:mm:ss');assert.equal(detail[5].z,'[h]:mm:ss');assert.equal(wb.Summary[1][10].z,'[h]:mm:ss');
+ assert(Math.abs(detail[3].v-(9*3600+15*60+37)/86400)<1e-12);
+ assert(Math.abs(detail[5].v-(3*3600+27*60+42)/86400)<1e-12);assert.equal(wb.Summary[1][10].v,detail[5].v);
+ a.run("startEdit('today')");assert.equal(a.el('checkIn').value,'09:15:37');assert.equal(a.el('checkOut').value,'12:43:19');
+ await a.run('addRecord()');assert.equal(a.rows()[0].check_in,'09:15:37');assert.equal(a.rows()[0].check_out,'12:43:19');assert.equal(a.rows()[0].hours,'03:27');
+});
+test('instant checkout shows attendance created by another browser after the current view loaded',async()=>{
+ const a=await app([]);a.rows().push(record('2026-10-28','other-browser'));
+ await a.run('instantCheckOut()');assert.equal(a.rows().length,1);assert.equal(a.rows()[0].check_out,'15:00:00');
+ assert.equal(a.run('records.length'),1);assert.equal(a.el('tbody').children.length,1);assert.equal(a.el('emptyRecords').hidden,true);
+});
+test('instant checkout refuses missing attendance, leave records, missing check-in and future check-in',async()=>{
+ for(const rows of [[],[record('2026-10-27','yesterday')],[{...record('2026-10-28','leave','Annual Leave'),check_in:null}],
+   [record('2026-10-28','leave','Casual Leave')],[{...record('2026-10-28','empty'),check_in:null}],[{...record('2026-10-28','future'),check_in:'16:00:00'}]]){
+  const a=await app(rows);await a.run('instantCheckOut()');assert.deepEqual(a.rows(),rows);
+  assert.equal(a.el('status').attributes.role,'alert');assert.equal(a.el('instantCheckOutButton').disabled,false);
+ }
+});
+test('instant actions require authentication and an active employee, and are disabled during editing or other requests',async()=>{
+ const a=await app(sample());a.run("startEdit('today')");
+ assert.equal(a.el('instantCheckInButton').disabled,true);assert.equal(a.el('instantCheckOutButton').disabled,true);
+ await a.run('instantCheckIn()');await a.run('instantCheckOut()');assert.equal(a.rows().length,6);assert.equal(a.rows().find(r=>r.id==='today').check_out,'17:00:00');
+ a.run('cancelEdit()');assert.equal(a.el('instantCheckInButton').disabled,false);
+ a.run('setBusy(true)');await a.run('instantCheckIn()');await a.run('instantCheckOut()');assert.equal(a.rows().length,6);a.run('setBusy(false)');
+ const b=await app([],false);await b.run('instantCheckIn()');await b.run('instantCheckOut()');assert.equal(b.rows().length,0);
+ const c=await app([],true,[{id:795,name:'Ahmed',is_active:false}]);c.el('empSelect').value='795';
+ await c.run('instantCheckIn()');await c.run('instantCheckOut()');assert.equal(c.rows().length,0);
+});
+test('instant actions report failed requests and re-enable controls without falsely reporting a save',async()=>{
+ const a=await app([record('2026-10-28','today')]);a.fail(true);await a.run('instantCheckOut()');
+ assert.match(a.el('status').textContent,/تعذر تأكيد الانصراف/);assert.equal(a.rows()[0].check_out,'17:00:00');assert.equal(a.el('instantCheckOutButton').disabled,false);
+ const b=await app([]);b.fail(true);await b.run('instantCheckIn()');assert.equal(b.rows().length,0);assert.match(b.el('status').textContent,/تعذر تأكيد الحفظ/);assert.equal(b.el('instantCheckInButton').disabled,false);
+});
+test('instant actions use the same Cairo date and time at midnight and during daylight saving time',async()=>{
+ const a=await app([],true,undefined,'2026-12-28T22:00:07Z');await a.run('instantCheckIn()');
+ assert.equal(a.rows()[0].attendance_date,'2026-12-29');assert.equal(a.rows()[0].check_in,'00:00:07');
+ const b=await app([],true,undefined,'2026-07-01T21:30:00Z');await b.run('instantCheckIn()');
+ assert.equal(b.rows()[0].attendance_date,'2026-07-02');assert.equal(b.rows()[0].check_in,'00:30:00');
+});
 test('another-project attendance starts at 09:00–17:00, saves edited times and exports to both sheets',async()=>{
  const note='Attende at Another Project';
  const a=await app([record('2026-10-27','previous',note),record('2026-10-26','outside',note)]);

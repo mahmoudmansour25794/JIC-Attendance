@@ -58,11 +58,11 @@
             </div>
             <div class="field">
                 <label>وقت الحضور:</label>
-                <input type="time" id="checkIn" value="09:00">
+                <input type="time" id="checkIn" value="09:00" step="1">
             </div>
             <div class="field">
                 <label>وقت الانصراف:</label>
-                <input type="time" id="checkOut" value="17:00">
+                <input type="time" id="checkOut" value="17:00" step="1">
             </div>
             <div class="field">
                 <label>ملاحظات / نوع الإجازة:</label>
@@ -82,6 +82,11 @@
         <p id="editNotice" role="status" hidden></p>
         <button id="cancelEditButton" onclick="cancelEdit()" hidden>إلغاء التعديل</button>
         <button id="addButton" onclick="addRecord()">إضافة تسجيل</button>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px">
+          <button id="instantCheckInButton" type="button" onclick="instantCheckIn()">تسجيل دخول لحظي</button>
+          <button id="instantCheckOutButton" type="button" onclick="instantCheckOut()">انصراف لحظي</button>
+        </div>
+        <p><small>التسجيل اللحظي للاسم المختار حاليًا ولليوم الحالي بتوقيت القاهرة، حسب ساعة جهازك. الدخول يُسجّل حضورًا طبيعيًا مع انصراف افتراضي ٥ مساءً. الانصراف يُحدّث سجل اليوم بوقت الضغط. أثناء تعديل سجل، احفظ التعديل أو ألغِه أولًا.</small></p>
         <button id="exportButton" class="btn-export" onclick="exportToExcel()">تصدير ملف Excel بنفس التنسيق</button>
 
         <h2>سجلات الحضور اليومية</h2>
@@ -126,6 +131,22 @@
           const part = type => parts.find(p=>p.type===type).value;
           return `${part('year')}-${part('month')}-${part('day')}`;
         }
+        function cairoTime(now = new Date()) {
+          const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
+          return ['hour','minute','second'].map(type=>parts.find(p=>p.type===type).value).join(':');
+        }
+        function timeSeconds(value) {
+          const [h,m,s=0]=value.split(':').map(Number);
+          return h*3600+m*60+s;
+        }
+        function workedHours(checkIn,checkOut) {
+          const minutes=Math.floor(((timeSeconds(checkOut)-timeSeconds(checkIn)+86400)%86400)/60);
+          return `${String(Math.floor(minutes/60)).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;
+        }
+        function displayTime(value) {
+          if(!value) return '';
+          return Number(value.split(':')[2] || 0) ? value.slice(0,8) : value.slice(0,5);
+        }
         document.getElementById('attDate').value = todayDate();
         document.getElementById('fromDate').value = todayDate();
         document.getElementById('toDate').value = todayDate();
@@ -162,6 +183,7 @@
           el('checkIn').disabled=busy || leave;
           el('checkOut').disabled=busy || leave;
           el('leaveTimeHint').hidden=!leave;
+          ['instantCheckInButton','instantCheckOutButton'].forEach(id=>el(id).disabled=busy || !!editingId);
         }
         el('comments').addEventListener('change',()=>{
           if(!editingId && el('comments').value===ANOTHER_PROJECT_COMMENT) {
@@ -297,7 +319,7 @@
           const employee = employees.find(e => e.id === r.employee_id);
           return {Id:r.id, CreatedAt:r.created_at, EmployeeId:r.employee_id, Date:r.attendance_date,
             Day:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(r.attendance_date+'T12:00:00').getDay()],
-            Name:employee?.name ?? String(r.employee_id), CheckIn:r.check_in?.slice(0,5) ?? '', CheckOut:r.check_out?.slice(0,5) ?? '', Hours:r.hours, Comments:r.comments};
+            Name:employee?.name ?? String(r.employee_id), CheckIn:displayTime(r.check_in), CheckOut:displayTime(r.check_out), Hours:r.hours, Comments:r.comments};
         }
         async function loadData(version, range = activeRange, mode = browseMode, day = selectedDay) {
           const {data:people,error:peopleError} = await db.from('employees').select('id,name,lob,display_order,is_active').order('display_order');
@@ -434,7 +456,38 @@
         });
         db.auth.getSession().then(({data,error})=>error?status(error.message):showSession(data.session));
 
-        async function addRecord() {
+        async function instantCheckIn() {
+          if(editingId) return;
+          await addRecord({instant:true});
+        }
+        async function instantCheckOut() {
+          if(busy || editingId || !currentUser || el('appPanel').hidden) return;
+          const employee=employees.find(e=>String(e.id)===el('empSelect').value && e.is_active!==false);
+          if(!employee) {status('اختر موظفًا نشطًا أولًا.',true);return;}
+          // Capture once at the click, before any network delay, using Cairo's calendar day.
+          const now=new Date(), date=todayDate(now), time=cairoTime(now), version=accessVersion;
+          setBusy(true);status('جارٍ تسجيل الانصراف اللحظي...');
+          try {
+            const lookup=await db.from('attendance_records').select('*').eq('employee_id',employee.id).eq('attendance_date',date).maybeSingle();
+            if(lookup.error) throw lookup.error;
+            if(version!==accessVersion) return;
+            const row=lookup.data;
+            if(!row) {status('لا يوجد تسجيل حضور لهذا الموظف اليوم. سجّل الحضور أولًا.',true);return;}
+            if(!row.check_in || isTimeFreeLeave(row.comments)) {status('سجل اليوم لا يحتوي على حضور أو مسجل كإجازة. عدّل السجل أولًا.',true);return;}
+            if(timeSeconds(time)<timeSeconds(row.check_in)) {status('وقت الانصراف الحالي يسبق وقت الحضور المسجل اليوم. راجع سجل الحضور.',true);return;}
+            const {data,error}=await db.from('attendance_records')
+              .update({check_out:time,hours:workedHours(row.check_in,time)})
+              .eq('id',row.id).eq('check_in',row.check_in).eq('comments',row.comments).select().single();
+            if(error) throw error;
+            if(version!==accessVersion) return;
+            const outside=date<activeRange.from || date>activeRange.to;
+            records=records.filter(r=>r.Id!==data.id);
+            if(!outside) records.push(mapRecord(data));
+            status(`تم تسجيل انصراف ${employee.name} اليوم الساعة ${time} بتوقيت القاهرة.${outside ? ' السجل خارج الفترة المعروضة؛ اضغط اليوم لعرضه.' : ''}`);
+          } catch(error) {if(version===accessVersion)status('تعذر تأكيد الانصراف. حدّث السجلات وراجع سجل اليوم قبل إعادة المحاولة: '+error.message,true);}
+          finally {setBusy(false);}
+        }
+        async function addRecord({instant=false} = {}) {
             if(busy || !currentUser || el('appPanel').hidden) return;
             const employee = employees.find(e => String(e.id) === el('empSelect').value);
             if(!employee) {status('اختر الموظف أولاً.');return;}
@@ -442,10 +495,11 @@
               status('هذا الموظف غير نشط ولا يمكن إضافة تسجيل جديد له. يمكنك تعديل سجلاته السابقة أو حذفها.',true);return;
             }
             const empName = employee.name;
-            const dateVal = document.getElementById('attDate').value;
-            const inVal = document.getElementById('checkIn').value;
-            const outVal = document.getElementById('checkOut').value;
-            const commentVal = document.getElementById('comments').value;
+            const now=new Date();
+            const dateVal = instant ? todayDate(now) : el('attDate').value;
+            const inVal = instant ? cairoTime(now) : el('checkIn').value;
+            const outVal = instant ? '17:00' : el('checkOut').value;
+            const commentVal = instant ? '' : el('comments').value;
 
             if(!dateVal) { alert('يرجى تحديد التاريخ'); return; }
 
@@ -457,13 +511,7 @@
             if(commentVal.includes('Leave')) {
                 hrs = "00:00";
             } else if(inVal && outVal) {
-                const t1 = new Date(`2000-01-01T${inVal}:00`);
-                const t2 = new Date(`2000-01-01T${outVal}:00`);
-                let diff = (t2 - t1) / (1000 * 60);
-                if(diff < 0) diff += 24 * 60;
-                const h = Math.floor(diff / 60);
-                const m = diff % 60;
-                hrs = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+                hrs = workedHours(inVal,outVal);
             }
 
             const timeFreeLeave=isTimeFreeLeave(commentVal);
@@ -530,18 +578,16 @@
             }
 
             const wb = XLSX.utils.book_new();
+            const durationFormat=exportRecords.some(r=>r.CheckIn.length>5 || r.CheckOut.length>5) ? '[h]:mm:ss' : '[h]:mm';
             // Excel stores times as fractions of a day. Calculated cells include
             // an initial cached value; their formulas recalculate when inputs change.
             const excelTime = value => {
                 if(!value) return '';
-                const [h,m]=value.split(':').map(Number);
-                return (h*60+m)/1440;
+                return timeSeconds(value)/86400;
             };
             const duration = r => {
                 if(!r.CheckIn || !r.CheckOut) return 0;
-                const [inH,inM]=r.CheckIn.split(':').map(Number);
-                const [outH,outM]=r.CheckOut.split(':').map(Number);
-                return ((outH*60+outM-inH*60-inM+1440)%1440)/1440;
+                return ((timeSeconds(r.CheckOut)-timeSeconds(r.CheckIn)+86400)%86400)/86400;
             };
 
             // A hidden ID column keeps employees with identical names separate.
@@ -549,9 +595,9 @@
             exportRecords.forEach((r,i) => {
                 const row=i+2;
                 wsData.push([r.Date,r.Day,r.Name,
-                    r.CheckIn ? {t:'n',v:excelTime(r.CheckIn),z:'hh:mm'} : '',
-                    r.CheckOut ? {t:'n',v:excelTime(r.CheckOut),z:'hh:mm'} : '',
-                    {t:'n',f:`IF(OR(D${row}="",E${row}=""),0,MOD(E${row}-D${row},1))`,v:duration(r),z:'[h]:mm'},
+                    r.CheckIn ? {t:'n',v:excelTime(r.CheckIn),z:r.CheckIn.length>5 ? 'hh:mm:ss' : 'hh:mm'} : '',
+                    r.CheckOut ? {t:'n',v:excelTime(r.CheckOut),z:r.CheckOut.length>5 ? 'hh:mm:ss' : 'hh:mm'} : '',
+                    {t:'n',f:`IF(OR(D${row}="",E${row}=""),0,MOD(E${row}-D${row},1))`,v:duration(r),z:durationFormat},
                     r.Comments,r.EmployeeId]);
             });
             const ws1 = XLSX.utils.aoa_to_sheet(wsData);
@@ -584,7 +630,7 @@
                 const lastRow=exportRecords.length+1;
                 const hoursCell={t:'n',
                     f:`SUMIF('Support Team Attendance'!$H$2:$H$${lastRow},A${row},'Support Team Attendance'!$F$2:$F$${lastRow})`,
-                    v:empRecs.reduce((total,r)=>total+duration(r),0),z:'[h]:mm'};
+                    v:empRecs.reduce((total,r)=>total+duration(r),0),z:durationFormat};
                 summaryRows.push([
                     e.id, e.name, e.lob, 21, signedIn, anotherProjectDays || null, vac > 0 ? vac : null, sick > 0 ? sick : null, null, null, hoursCell, null, null, null
                 ]);
