@@ -86,7 +86,7 @@
           <button id="instantCheckInButton" type="button" onclick="instantCheckIn()">تسجيل دخول لحظي</button>
           <button id="instantCheckOutButton" type="button" onclick="instantCheckOut()">انصراف لحظي</button>
         </div>
-        <p><small>التسجيل اللحظي للاسم المختار حاليًا ولليوم الحالي بتوقيت القاهرة، حسب ساعة جهازك. الدخول يُسجّل حضورًا طبيعيًا مع انصراف افتراضي ٥ مساءً. الانصراف يُحدّث سجل اليوم بوقت الضغط. أثناء تعديل سجل، احفظ التعديل أو ألغِه أولًا.</small></p>
+        <p><small>التسجيل اللحظي للاسم المختار حاليًا ولليوم الحالي بتوقيت القاهرة، حسب ساعة جهازك. الدخول يُسجّل حضورًا طبيعيًا مع انصراف افتراضي ٥ مساءً. بعد ٥ مساءً، يُترك الانصراف فارغًا وتكون ساعات العمل صفرًا لحين تسجيل الانصراف. الانصراف يُحدّث سجل اليوم بوقت الضغط. أثناء تعديل سجل، احفظ التعديل أو ألغِه أولًا.</small></p>
         <button id="exportButton" class="btn-export" onclick="exportToExcel()">تصدير ملف Excel بنفس التنسيق</button>
 
         <h2>سجلات الحضور اليومية</h2>
@@ -498,7 +498,7 @@
             const now=new Date();
             const dateVal = instant ? todayDate(now) : el('attDate').value;
             const inVal = instant ? cairoTime(now) : el('checkIn').value;
-            const outVal = instant ? '17:00' : el('checkOut').value;
+            const outVal = instant ? (timeSeconds(inVal)>timeSeconds('17:00') ? '' : '17:00') : el('checkOut').value;
             const commentVal = instant ? '' : el('comments').value;
 
             if(!dateVal) { alert('يرجى تحديد التاريخ'); return; }
@@ -507,7 +507,8 @@
             const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
             const dayName = days[d.getDay()];
 
-            let hrs = "08:00";
+            // Incomplete attendance has no measured duration until both times are present.
+            let hrs = "00:00";
             if(commentVal.includes('Leave')) {
                 hrs = "00:00";
             } else if(inVal && outVal) {

@@ -53,6 +53,37 @@ test('instant check-in uses the selected employee and Cairo click time to the mi
  assert.equal(a.el('instantCheckInButton').disabled,false);assert.equal(a.el('tbody').children[0].children[3].textContent,'09:15');
  await a.run('instantCheckIn()');assert.equal(a.rows().length,1);assert.match(a.el('status').textContent,/الشخص مسجل من قبل/);
 });
+test('late instant check-in leaves checkout pending and contributes zero hours to both Excel sheets',async()=>{
+ const a=await app([],true,undefined,'2026-12-29T15:01:00Z');
+ await a.run('instantCheckIn()');
+ const saved=a.rows()[0];assert.equal(saved.check_in,'17:01');assert.equal(saved.check_out,null);assert.equal(saved.hours,'00:00');
+ assert.equal(a.el('tbody').children[0].children[4].textContent,'');
+ a.run('exportToExcel()');const wb=a.exports[0].wb,detail=wb['Support Team Attendance'][1];
+ assert.equal(detail[4],'');assert.equal(detail[5].v,0);assert.equal(detail[5].f,'IF(OR(D2="",E2=""),0,MOD(E2-D2,1))');
+ assert.equal(wb.Summary[1][10].v,0);assert.equal(wb.Summary[1][4],1);
+ await a.run('instantCheckIn()');assert.equal(a.rows().length,1);
+ a.setNow('2026-12-29T17:31:48Z');await a.run('instantCheckOut()');
+ assert.equal(a.rows()[0].check_out,'19:31');assert.equal(a.rows()[0].hours,'02:30');
+ a.run('exportToExcel()');const finished=a.exports[1].wb;
+ assert.equal(finished['Support Team Attendance'][1][5].v,150/1440);assert.equal(finished.Summary[1][10].v,150/1440);
+});
+test('17:00 remains the default for instant check-in at or before 17:00',async()=>{
+ for(const [now,checkIn,hours] of [['2026-12-29T14:59:00Z','16:59','00:01'],['2026-12-29T15:00:00Z','17:00','00:00']]){
+  const a=await app([],true,undefined,now);await a.run('instantCheckIn()');
+  assert.equal(a.rows()[0].check_in,checkIn);assert.equal(a.rows()[0].check_out,'17:00');assert.equal(a.rows()[0].hours,hours);
+ }
+});
+test('editing an incomplete late check-in keeps zero hours until checkout is entered',async()=>{
+ const r={...record('2026-12-29','pending'),check_in:'18:00:00',check_out:null,hours:'00:00'};
+ const a=await app([r],true,undefined,'2026-12-29T16:00:00Z');
+ a.run("startEdit('pending')");assert.equal(a.el('checkOut').value,'');
+ await a.run('addRecord()');
+ assert.equal(a.rows()[0].check_out,null);assert.equal(a.rows()[0].hours,'00:00');
+ a.run("startEdit('pending')");a.el('checkOut').value='02:00';await a.run('addRecord()');
+ assert.equal(a.rows()[0].hours,'08:00');
+ a.run('exportToExcel()');const wb=a.exports[0].wb;
+ assert.equal(wb['Support Team Attendance'][1][5].v,8/24);assert.equal(wb.Summary[1][10].v,8/24);
+});
 test('instant check-in defaults to the already selected employee and rejects database duplicates outside the displayed range',async()=>{
  const a=await app([record('2026-10-28','today')]);
  await a.filter('2026-10-01','2026-10-09');await a.run('instantCheckIn()');

@@ -27,6 +27,10 @@ The login function performs authentication itself, so `verify_jwt = false` is in
 - All pages of the API response are retrieved, including periods exceeding 1,000 records.
 - Inserting a record outside the viewed period saves it but does not add it to that period's table/export.
 
+## Instant attendance
+
+Instant check-in and checkout use the selected employee, today's Cairo date and the click time to the minute. Check-in at or before 17:00 keeps the 17:00 default checkout; after 17:00, checkout is left blank and worked hours are zero until the actual checkout is saved. The record still counts as signed in. Editing an incomplete record preserves zero hours, and explicit overnight attendance retains next-day duration calculation. This does not change historical records.
+
 ## Employee activity and history
 
 `employees.is_active` controls new-entry dropdown visibility only. All employee rows are still loaded so old attendance retains names, department labels and Excel summary rows. The roster update in `database/employee_activity.sql` deactivates employee numbers 795, 1056 and 1053, adds active employee 1044 (Mohamed Abass, Development-Digital Government), and updates the departments for 1037 and 924.
